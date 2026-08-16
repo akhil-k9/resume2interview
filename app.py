@@ -31,7 +31,17 @@ app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 app.config['UPLOAD_FOLDER'] = os.path.join(BASE_DIR, 'static', 'uploads')
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(os.path.join(BASE_DIR, 'instance'), exist_ok=True)
-app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///' + os.path.join(BASE_DIR, 'instance', 'resume2interview.db'))
+DATABASE_URL = os.getenv(
+    'DATABASE_URL',
+    'sqlite:///' + os.path.join(BASE_DIR, 'instance', 'resume2interview.db')
+).strip()
+
+# Some hosting providers may expose PostgreSQL URLs using the legacy postgres:// scheme.
+# SQLAlchemy 2.x expects postgresql://.
+if DATABASE_URL.startswith('postgres://'):
+    DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
+
+app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
@@ -1572,4 +1582,15 @@ def api_session(sid):
 
 with app.app_context():db.create_all()
 
-if __name__=='__main__':app.run(debug=os.getenv('FLASK_DEBUG','0')=='1',port=int(os.getenv('PORT',5000)),host=os.getenv('HOST','127.0.0.1'))
+if __name__ == '__main__':
+    # Render exposes the HTTP port through the PORT environment variable.
+    # Bind to all interfaces so Render's public port scanner can reach Flask.
+    port = int(os.getenv('PORT', '5000'))
+    host = os.getenv('HOST', '0.0.0.0')
+    debug = os.getenv('FLASK_DEBUG', '0') == '1'
+
+    app.run(
+        host=host,
+        port=port,
+        debug=debug
+    )
