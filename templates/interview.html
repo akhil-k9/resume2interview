@@ -1,0 +1,474 @@
+{% extends 'base.html' %}
+{% block title %}Live Interview · Resume2Interview AI{% endblock %}
+{% block content %}
+<main class="page">
+  <div class="topline">
+    <div>
+      <div class="eyebrow">STEP 03 · MICROPHONE INTERVIEW</div>
+      <h1>{{ s.job_role }}</h1>
+      <p>Microphone-only practice. Your typed answer remains available if voice access is unavailable.</p>
+    </div>
+    <div class="actions">
+      <a class="btn ghost" href="{{ url_for('suggested_answers', sid=s.id) }}">💡 Suggested answers</a>
+      <a class="btn ghost" href="{{ url_for('dashboard') }}">Dashboard</a>
+    </div>
+  </div>
+
+  <div class="progress"><div class="progressbar"><span id="progressFill" style="width:{{progress}}%"></span></div><small>{{ answered_count|default(0) }} / 30 questions</small></div>
+
+  {% if done %}
+    <section class="card qfocus">
+      <div class="ai-label">INTERVIEW COMPLETE</div>
+      <h2>Your interview is complete.</h2>
+      <p>Review your analytics and resume-grounded suggested answers.</p>
+      <div class="actions">
+        <a class="btn primary" href="{{ url_for('analytics', sid=s.id) }}">View analytics →</a>
+        <a class="btn ghost" href="{{ url_for('suggested_answers', sid=s.id) }}">View suggested answers</a>
+      </div>
+    </section>
+  {% else %}
+    <div class="grid2">
+      <section class="card qfocus">
+        <div>
+          <span class="badge">{{ current.type }}</span>
+          <span class="difficulty">{{ current.difficulty }}</span>
+        </div>
+        <div class="ai-label">AI INTERVIEWER</div>
+        <h2>{{ current.question }}</h2>
+        <p class="why">{{ current.reason|default('Personalized from your uploaded resume evidence.') }}</p>
+
+        <div class="voice-status" id="voiceStatus">🎙️ Microphone not enabled</div>
+        <div class="media-permission">
+          <b>Microphone access</b><br>
+          Enable only your microphone to use speech-to-text and recording. You can type an answer even if permission is unavailable.
+          <button type="button" class="btn ghost" id="enableMicBtn">🎙️ Enable Microphone</button>
+        </div>
+        <div class="media-debug-panel" id="mediaDebugPanel">
+          <div class="media-debug-head">
+            <b>Microphone check</b>
+            <span id="mediaOverall">Not enabled</span>
+          </div>
+          <div class="media-meter-row"><span>🎙️ Microphone</span><b id="micDebug">Not enabled</b></div>
+          <div class="mic-meter"><i id="micMeterFill"></i></div>
+          <div class="media-debug-error" id="mediaDebugError"></div>
+        </div>
+
+        <form method="post" id="answerForm">
+          <input type="hidden" name="index" value="{{ idx }}">
+          <input type="hidden" name="answer" id="answerInput">
+          <input type="hidden" name="action" id="actionInput" value="answer">
+
+          <div class="recorder-controls">
+            <button type="button" class="btn primary" id="recordAnswerBtn">🎙️ Record answer</button>
+            <button type="button" class="btn ghost" id="stopRecordingBtn" disabled>⏹ Stop recording</button>
+            <span id="recordingStatus">Microphone not enabled</span>
+          </div>
+
+          <div class="voice-actions">
+            <button type="button" class="btn primary" id="startBtn">🎙️ Start answering</button>
+            <button type="button" class="btn ghost" id="stopBtn" disabled>⏹ Stop</button>
+            <button type="submit" class="btn skip" id="skipBtn">Skip question →</button>
+          </div>
+
+          <label for="transcript"><b>Your answer</b></label>
+          <textarea id="transcript" name="typed_answer" rows="8" placeholder="Speak after enabling the microphone, or type your answer here..."></textarea>
+
+          <button type="submit" class="btn primary full" id="submitBtn">Submit answer & continue →</button>
+        </form>
+
+        <div class="card" style="margin-top:16px;padding:16px;">
+          <b>💡 Suggested answer for this exact question</b>
+          <p class="suggested-text">{{ current.suggested_answer }}</p>
+          <a class="text-link" href="{{ url_for('suggested_answers', sid=s.id) }}">Review all suggested answers →</a>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div class="sectionhead left">
+          <span>MICROPHONE ONLY</span>
+          <h2>Voice activity</h2>
+        </div>
+        <div class="monitor-grid">
+          <div><b id="micState">Not enabled</b><small>microphone</small></div>
+          <div><b id="noiseState">Waiting</b><small>voice activity</small></div>
+        </div>
+        <div class="mic-meter" style="margin-top:18px;"><i id="micMeterFillLarge"></i></div>
+        <div class="alert-log" id="alertLog"><b>Status</b><p>Only microphone permission is requested.</p></div>
+        <p class="mic-help">The interview uses microphone access only and does not use visual monitoring.</p>
+      </aside>
+    </div>
+  {% endif %}
+</main>
+{% endblock %}
+
+{% block scripts %}
+{% if not done %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const transcript = document.getElementById('transcript');
+  const answerInput = document.getElementById('answerInput');
+  const actionInput = document.getElementById('actionInput');
+  const statusEl = document.getElementById('voiceStatus');
+  const enableMicBtn = document.getElementById('enableMicBtn');
+  const micState = document.getElementById('micState');
+  const noiseState = document.getElementById('noiseState');
+  const micDebug = document.getElementById('micDebug');
+  const mediaOverall = document.getElementById('mediaOverall');
+  const mediaError = document.getElementById('mediaDebugError');
+  const alertLog = document.getElementById('alertLog');
+  const recordBtn = document.getElementById('recordAnswerBtn');
+  const stopRecordBtn = document.getElementById('stopRecordingBtn');
+  const recordingStatus = document.getElementById('recordingStatus');
+
+  let mediaStream = null;
+  let audioRecorder = null;
+  let recordedChunks = [];
+  let recognition = null;
+  let recognitionActive = false;
+  let recognitionText = '';
+  let audioContext = null;
+  let analyser = null;
+  let animationId = null;
+  let mediaRequestInProgress = false;
+  let transcriptionInProgress = false;
+
+  function addStatus(message) {
+    if (!alertLog) return;
+    const p = document.createElement('p');
+    p.textContent = new Date().toLocaleTimeString() + ' · ' + message;
+    alertLog.appendChild(p);
+    while (alertLog.children.length > 6) alertLog.removeChild(alertLog.children[1]);
+  }
+
+  function setMeter(value) {
+    const width = Math.min(100, Math.max(2, value));
+    ['micMeterFill','micMeterFillLarge'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.width = width + '%';
+    });
+  }
+
+  function friendlyMicError(err) {
+    const name = err && err.name ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError')
+      return 'Microphone permission was denied. Click the lock/site-settings icon in the browser address bar, allow Microphone, then retry.';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return 'No microphone was detected. Connect or select a microphone in your system settings, then retry.';
+    if (name === 'NotReadableError' || name === 'TrackStartError')
+      return 'The microphone is busy or unavailable. Close Zoom, Teams, Meet, OBS, Discord, or another recorder, then retry.';
+    if (name === 'SecurityError')
+      return 'The browser blocked microphone access. Run the Flask app on localhost or HTTPS; microphone access is not allowed from an insecure page.';
+    if (!window.isSecureContext)
+      return 'Microphone access requires localhost or HTTPS. Open the app through the Flask localhost URL, not as a file.';
+    return (name || 'Microphone error') + ': ' + ((err && err.message) || 'Could not access the microphone.');
+  }
+
+  function stopLevelMeter() {
+    if (animationId) cancelAnimationFrame(animationId);
+    animationId = null;
+    if (audioContext) { try { audioContext.close(); } catch (_) {} }
+    audioContext = null;
+    analyser = null;
+    setMeter(2);
+  }
+
+  function stopMediaStream() {
+    if (mediaStream) mediaStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+    mediaStream = null;
+    stopLevelMeter();
+  }
+
+  function setupLevelMeter(stream) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) throw new Error('AudioContext unavailable');
+      audioContext = new AC();
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.75;
+      audioContext.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      const tick = () => {
+        if (!analyser) return;
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const x of data) { const v = (x - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / data.length);
+        setMeter(rms * 650);
+        if (noiseState) noiseState.textContent = rms < .012 ? 'Quiet' : rms > .12 ? 'High' : 'Active';
+        animationId = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (_) {
+      if (noiseState) noiseState.textContent = 'Ready';
+    }
+  }
+
+  async function initializeMicrophone() {
+    if (mediaRequestInProgress) return false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const msg = friendlyMicError({name:'SecurityError'});
+      statusEl.textContent = '⚠️ ' + msg;
+      mediaOverall.textContent = 'Unavailable';
+      micDebug.textContent = 'Unavailable';
+      micState.textContent = 'Unavailable';
+      mediaError.textContent = msg;
+      addStatus(msg);
+      return false;
+    }
+    if (!window.isSecureContext) {
+      const msg = 'Microphone requires localhost or HTTPS. Please open the app using the Flask localhost address.';
+      statusEl.textContent = '⚠️ ' + msg;
+      mediaError.textContent = msg;
+      mediaOverall.textContent = 'Blocked';
+      micDebug.textContent = 'Blocked';
+      micState.textContent = 'Unavailable';
+      addStatus(msg);
+      return false;
+    }
+
+    mediaRequestInProgress = true;
+    enableMicBtn.disabled = true;
+    enableMicBtn.textContent = '⏳ Requesting microphone...';
+    mediaError.textContent = '';
+    stopMediaStream();
+
+    try {
+      // CRITICAL: audio only. No video permission is ever requested.
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tracks = mediaStream.getAudioTracks();
+      const live = tracks.find(t => t.readyState === 'live');
+      if (!live) throw new Error('Microphone track did not start.');
+
+      micState.textContent = 'Working';
+      micDebug.textContent = 'Working';
+      mediaOverall.textContent = 'Ready';
+      statusEl.textContent = '🎙️ Microphone working — click Start answering';
+      recordingStatus.textContent = 'Ready to record';
+      enableMicBtn.textContent = '✓ Microphone enabled';
+      addStatus('Microphone is working. Audio-only access confirmed.');
+      setupLevelMeter(mediaStream);
+
+      tracks.forEach(track => track.onended = () => {
+        micState.textContent = 'Stopped';
+        micDebug.textContent = 'Stopped';
+        mediaOverall.textContent = 'Interrupted';
+        statusEl.textContent = '⚠️ Microphone stopped. Click Retry Microphone.';
+        recordingStatus.textContent = 'Microphone stopped';
+        enableMicBtn.disabled = false;
+        enableMicBtn.textContent = '🎙️ Retry Microphone';
+        addStatus('Microphone stopped or was disconnected.');
+      });
+      mediaRequestInProgress = false;
+      return true;
+    } catch (err) {
+      stopMediaStream();
+      const msg = friendlyMicError(err);
+      const denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+      micState.textContent = denied ? 'Permission denied' : 'Unavailable';
+      micDebug.textContent = micState.textContent;
+      mediaOverall.textContent = denied ? 'Permission denied' : 'Failed';
+      statusEl.textContent = '⚠️ ' + msg;
+      recordingStatus.textContent = 'Microphone unavailable';
+      mediaError.textContent = msg;
+      enableMicBtn.disabled = false;
+      enableMicBtn.textContent = '🎙️ Retry Microphone';
+      addStatus(msg);
+      mediaRequestInProgress = false;
+      return false;
+    }
+  }
+
+  function supportedRecorderMime() {
+    if (!window.MediaRecorder) return '';
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    return candidates.find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function startAudioRecorder() {
+    if (!mediaStream || !window.MediaRecorder) return false;
+    const tracks = mediaStream.getAudioTracks().filter(t => t.readyState === 'live');
+    if (!tracks.length) return false;
+    recordedChunks = [];
+    try {
+      const mime = supportedRecorderMime();
+      audioRecorder = mime ? new MediaRecorder(new MediaStream(tracks), {mimeType:mime}) : new MediaRecorder(new MediaStream(tracks));
+      audioRecorder.ondataavailable = e => { if (e.data && e.data.size) recordedChunks.push(e.data); };
+      audioRecorder.onstart = () => { recordingStatus.textContent = '🔴 Recording microphone…'; };
+      audioRecorder.onerror = () => { recordingStatus.textContent = 'Audio recording error. You can type instead.'; };
+      audioRecorder.start(250);
+      return true;
+    } catch (err) {
+      recordingStatus.textContent = 'Could not start audio recording. You can type instead.';
+      addStatus('Audio recorder could not start: ' + (err.message || 'unknown error'));
+      return false;
+    }
+  }
+
+  async function stopAudioRecorderAndTranscribe() {
+    if (!audioRecorder || audioRecorder.state === 'inactive') return '';
+    transcriptionInProgress = true;
+    recordingStatus.textContent = '⏳ Transcribing your microphone answer…';
+    const recorder = audioRecorder;
+    const stopped = new Promise(resolve => {
+      recorder.addEventListener('stop', resolve, {once:true});
+    });
+    try { recorder.stop(); } catch (_) { transcriptionInProgress = false; return ''; }
+    await stopped;
+    const blob = new Blob(recordedChunks, {type: recorder.mimeType || 'audio/webm'});
+    if (!blob.size) {
+      transcriptionInProgress = false;
+      recordingStatus.textContent = 'No audio was captured. Please retry.';
+      return '';
+    }
+
+    const form = new FormData();
+    const ext = (blob.type || '').includes('ogg') ? 'ogg' : (blob.type || '').includes('mp4') ? 'mp4' : 'webm';
+    form.append('audio', blob, 'interview-answer.' + ext);
+    try {
+      const response = await fetch('{{ url_for("transcribe_api") }}', {method:'POST', body:form, credentials:'same-origin'});
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data.ok && data.text) {
+        transcriptionInProgress = false;
+        recordingStatus.textContent = '✓ Answer transcribed from microphone';
+        addStatus('Microphone audio was transcribed successfully.');
+        return data.text.trim();
+      }
+      addStatus(data.error || 'Speech transcription failed.');
+    } catch (err) {
+      addStatus('Could not reach the transcription service.');
+    }
+    transcriptionInProgress = false;
+    recordingStatus.textContent = '⚠️ Transcription failed — type your answer or retry.';
+    return '';
+  }
+
+  function setupBrowserSpeechRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-IN';
+      recognition.onstart = () => { recognitionActive = true; };
+      recognition.onresult = event => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          if (result.isFinal) recognitionText += result[0].transcript + ' ';
+          else interim += result[0].transcript;
+        }
+        const text = (recognitionText + interim).trim();
+        if (text) transcript.value = text;
+      };
+      recognition.onerror = event => {
+        recognitionActive = false;
+        addStatus('Browser speech recognition: ' + event.error + '. Server transcription will be used when recording stops.');
+      };
+      recognition.onend = () => { recognitionActive = false; };
+    } catch (_) { recognition = null; }
+  }
+
+  async function beginAnswer() {
+    if (!mediaStream) {
+      const ok = await initializeMicrophone();
+      if (!ok) return;
+    }
+    if (audioContext && audioContext.state === 'suspended') {
+      try { await audioContext.resume(); } catch (_) {}
+    }
+    recognitionText = '';
+    transcript.value = '';
+    answerInput.value = '';
+    actionInput.value = 'answer';
+
+    const recorderStarted = startAudioRecorder();
+    if (!recorderStarted) {
+      statusEl.textContent = '⚠️ Audio recording is unavailable in this browser. You can type your answer.';
+      return;
+    }
+
+    if (recognition) {
+      try { recognition.start(); } catch (_) {}
+    }
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+    recordBtn.disabled = true;
+    stopRecordBtn.disabled = true;
+    statusEl.textContent = '🔴 Listening… speak clearly. Your microphone audio is being captured.';
+  }
+
+  async function endAnswer() {
+    if (recognition && recognitionActive) { try { recognition.stop(); } catch (_) {} }
+    stopBtn.disabled = true;
+    startBtn.disabled = false;
+    const serverText = await stopAudioRecorderAndTranscribe();
+    const browserText = recognitionText.trim();
+    // Prefer Groq Whisper transcription because it is tied to the exact recorded microphone audio.
+    const final = serverText || browserText || transcript.value.trim();
+    if (final) {
+      transcript.value = final;
+      answerInput.value = final;
+      statusEl.textContent = '✓ Answer captured. Review it, then submit.';
+    } else {
+      statusEl.textContent = '⚠️ No speech was detected. Retry or type your answer.';
+    }
+    recordBtn.disabled = false;
+  }
+
+  enableMicBtn.addEventListener('click', initializeMicrophone);
+  startBtn.addEventListener('click', beginAnswer);
+  stopBtn.addEventListener('click', endAnswer);
+
+  // Manual recorder buttons are retained for compatibility, but they now use the same reliable audio-only pipeline.
+  recordBtn.addEventListener('click', async () => {
+    if (!mediaStream) {
+      const ok = await initializeMicrophone();
+      if (!ok) return;
+    }
+    if (startAudioRecorder()) {
+      recordBtn.disabled = true;
+      stopRecordBtn.disabled = false;
+      statusEl.textContent = '🔴 Recording microphone…';
+    }
+  });
+  stopRecordBtn.addEventListener('click', async () => {
+    stopRecordBtn.disabled = true;
+    const text = await stopAudioRecorderAndTranscribe();
+    if (text) {
+      transcript.value = text;
+      answerInput.value = text;
+      statusEl.textContent = '✓ Answer transcribed. Review it, then submit.';
+    }
+    recordBtn.disabled = false;
+  });
+
+  document.getElementById('answerForm').addEventListener('submit', () => {
+    if (actionInput.value !== 'skip') answerInput.value = transcript.value.trim();
+    if (recognition && recognitionActive) { try { recognition.stop(); } catch (_) {} }
+    if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (_) {} }
+    stopMediaStream();
+  });
+
+  skipBtn.addEventListener('click', () => {
+    actionInput.value = 'skip';
+    answerInput.value = '';
+    if (recognition && recognitionActive) { try { recognition.stop(); } catch (_) {} }
+    if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (_) {} }
+  });
+
+  transcript.addEventListener('input', () => {
+    if (actionInput.value !== 'skip') answerInput.value = transcript.value.trim();
+  });
+
+  setupBrowserSpeechRecognition();
+  if (!window.MediaRecorder) {
+    recordingStatus.textContent = 'This browser does not support audio recording. Type your answer instead.';
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

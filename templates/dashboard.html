@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard · Resume2Interview AI{% endblock %}
+{% block content %}
+<main class="page dashboard-page">
+  <div class="dashboard-shell">
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-title">INTERVIEW HUB</div>
+      <div class="sidebar-user">Hi, {{ current_user.name.split(' ')[0] }} 👋</div>
+
+      <nav class="feature-nav">
+        <a href="{{ url_for('dashboard') }}" class="feature-link active"><span>⌂</span><div><b>Dashboard</b><small>Overview</small></div></a>
+        <a href="{{ url_for('prepare') }}" class="feature-link"><span>＋</span><div><b>New Interview</b><small>Resume + JD</small></div></a>
+        {% if latest %}
+          <a href="{{ url_for('interview', sid=latest.id) }}" class="feature-link"><span>🎙</span><div><b>Mock Interview</b><small>Live practice</small></div></a>
+          <a href="{{ url_for('suggested_answers', sid=latest.id) }}" class="feature-link"><span>💡</span><div><b>Suggested Answers</b><small>Improve responses</small></div></a>
+          <a href="{{ url_for('profile', sid=latest.id) }}" class="feature-link"><span>▣</span><div><b>Resume</b><small>Extracted details</small></div></a>
+          <a href="{{ url_for('resume_improvement', sid=latest.id) }}" class="feature-link"><span>✎</span><div><b>Resume Improvement</b><small>JD-based tips</small></div></a>
+          <a href="{{ url_for('skill_gap', sid=latest.id) }}" class="feature-link"><span>◈</span><div><b>Skill Enhancement</b><small>Skill gaps</small></div></a>
+          <a href="{{ url_for('learning', sid=latest.id) }}" class="feature-link"><span>↗</span><div><b>Learning Plan</b><small>Targeted growth</small></div></a>
+          <a href="{{ url_for('analytics', sid=latest.id) }}" class="feature-link"><span>◒</span><div><b>Performance</b><small>Analytics</small></div></a>
+        {% else %}
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>🎙</span><div><b>Mock Interview</b><small>Start first interview</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>💡</span><div><b>Suggested Answers</b><small>Unlock after answering</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>▣</span><div><b>Resume</b><small>Upload resume first</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>✎</span><div><b>Resume Improvement</b><small>JD-based tips</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>◈</span><div><b>Skill Enhancement</b><small>Unlock after interview</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>↗</span><div><b>Learning Plan</b><small>Unlock after interview</small></div></a>
+          <a href="{{ url_for('prepare') }}" class="feature-link"><span>◒</span><div><b>Performance</b><small>Complete interview first</small></div></a>
+        {% endif %}
+        <a href="{{ url_for('history') }}" class="feature-link"><span>◷</span><div><b>History</b><small>Past interviews</small></div></a>
+        {% if latest %}<a href="{{ url_for('profile', sid=latest.id) }}" class="feature-link"><span>◉</span><div><b>Profile</b><small>Candidate profile</small></div></a>{% else %}<a href="{{ url_for('prepare') }}" class="feature-link"><span>◉</span><div><b>Profile</b><small>Upload resume first</small></div></a>{% endif %}
+      </nav>
+    </aside>
+
+    <section class="dashboard-main">
+  <div class="dashboard-hero">
+    <div>
+      <div class="eyebrow">CANDIDATE COMMAND CENTER</div>
+      <h1>Welcome back, {{ current_user.name.split(' ')[0] }}.</h1>
+      <p>Everything is available from one place. No back/undo navigation is needed.</p>
+    </div>
+    <a class="btn primary" href="{{ url_for('prepare') }}">Start new interview <b>→</b></a>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>INTERVIEWS</span><strong>{{ total }}</strong><small>completed sessions</small></div>
+    <div class="stat"><span>AVG READINESS</span><strong>{{ avg }}%</strong><small>across interviews</small></div>
+    <div class="stat"><span>INTERVIEW MODE</span><strong>Adaptive</strong><small>LLM + RAG</small></div>
+    <div class="stat"><span>LIVE MONITOR</span><strong>Voice only</strong><small>microphone interview</small></div>
+  </div>
+
+  <div class="sectionhead left"><span>RECENT INTERVIEWS</span><h2>Preparation history</h2></div>
+  {% if sessions %}
+    <div class="list">
+      {% for s in sessions %}
+      <div class="row">
+        <div><b>{{ s.job_role }}</b><small>{{ s.created_at.strftime('%d %b %Y, %I:%M %p') }}</small></div>
+        <div class="rowright">
+          <span class="badge">{{ s.readiness_score or 0 }}%</span>
+          <a href="{{ url_for('result', sid=s.id) }}">Result</a>
+          <a href="{{ url_for('interview', sid=s.id) }}">Interview</a>
+          <a href="{{ url_for('analytics', sid=s.id) }}">Analytics</a>
+          <a href="{{ url_for('suggested_answers', sid=s.id) }}">Suggestions</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty card"><h3>Your first interview is one click away.</h3><p>Upload your resume and target JD to begin.</p><a class="btn primary" href="{{ url_for('prepare') }}">Begin preparation</a></div>
+  {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}

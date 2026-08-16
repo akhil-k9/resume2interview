@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+
+{% block title %}Candidate Profile · Resume2Interview AI{% endblock %}
+
+{% block content %}
+<main class="page">
+  <div class="topline">
+    <div>
+      <div class="eyebrow">CANDIDATE PROFILE · RESUME EVIDENCE</div>
+      <h1>{{ profile.name or current_user.name }}</h1>
+      <p>
+        {% if profile.email %}{{ profile.email }}{% endif %}
+        {% if profile.phone %} · {{ profile.phone }}{% endif %}
+      </p>
+      <p class="muted">These details are taken directly from your uploaded resume.</p>
+    </div>
+    <a class="btn primary" href="{{ url_for('interview', sid=s.id) }}">Start interview →</a>
+  </div>
+
+  <div class="hero-metrics">
+    <div class="metriccard card"><span>SKILLS</span><strong>{{ profile.skills|length }}</strong><small>Resume skills detected</small></div>
+    <div class="metriccard card"><span>PROJECTS</span><strong>{{ profile.projects|length }}</strong><small>Resume project evidence</small></div>
+    <div class="metriccard card"><span>EDUCATION</span><strong>{{ profile.education|length }}</strong><small>Education entries</small></div>
+    <div class="metriccard card"><span>CERTIFICATIONS</span><strong>{{ profile.certifications|length }}</strong><small>Certificates listed</small></div>
+  </div>
+
+  <div class="profilegrid">
+    <section class="card">
+      <small>SKILLS</small>
+      <div class="chips bigchips">
+        {% for x in profile.skills %}<span>{{ x }}</span>{% else %}<span>None detected</span>{% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <small>EDUCATION</small>
+      {% for x in profile.education %}{% else %}<p class="muted">No education details detected.</p>{% endfor %}
+    </section>
+
+    <section class="card">
+      <small>PROJECTS</small>
+      {% for x in profile.projects %}{% else %}<p class="muted">No project details detected.</p>{% endfor %}
+    </section>
+
+    <section class="card">
+      <small>CERTIFICATIONS</small>
+      {% for x in profile.certifications %}{% else %}<p class="muted">No certifications detected.</p>{% endfor %}
+    </section>
+
+    <section class="card">
+      <small>ACHIEVEMENTS & PARTICIPATION</small>
+      {% for x in profile.achievements %}{% else %}<p class="muted">No achievements detected.</p>{% endfor %}
+    </section>
+
+    <section class="card">
+      <small>EXPERIENCE</small>
+      {% for x in profile.experience %}{% else %}<p class="muted">No professional experience section detected.</p>{% endfor %}
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:22px;">
+    <div class="sectionhead left">
+      <span>INTERVIEW SECTORS</span>
+      <h2>Questions are separated by topic</h2>
+      <p>Technical, HR, Behavioural, Projects, and Certifications questions are generated from the resume evidence above.</p>
+    </div>
+    <div class="chips bigchips">
+      <span>Technical · 10</span>
+      <span>HR · 5</span>
+      <span>Behavioural · 5</span>
+      <span>Projects · 6</span>
+      <span>Certifications · 4</span>
+    </div>
+    <a class="btn ghost" href="{{ url_for('result', sid=s.id) }}">View all questions by sector →</a>
+  </section>
+</main>
+{% endblock %}
